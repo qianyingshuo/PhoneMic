@@ -1,5 +1,11 @@
 # 2026-10-06-image-upload-and-paste-design
 
+> [!TIP]
+> **需求拆分实施说明**：为了便于增量交付与 TDD 测试驱动开发，本需求已拆分为 3 个独立的阶段规范文件，详情请见目录 [2026-10-06-image-upload-and-paste-design/](2026-10-06-image-upload-and-paste-design/)：
+> - **阶段一**：[01-pc-engine-and-protocol.md](2026-10-06-image-upload-and-paste-design/01-pc-engine-and-protocol.md)（PC 端协议基座与剪贴板时序引擎）
+> - **阶段二**：[02-mobile-ui-and-e2e-mvp.md](2026-10-06-image-upload-and-paste-design/02-mobile-ui-and-e2e-mvp.md)（手机端界面布局升级与端到端通路打通）
+> - **阶段三**：[03-advanced-ux-and-resilience.md](2026-10-06-image-upload-and-paste-design/03-advanced-ux-and-resilience.md)（交互细节打磨、事务容错与性能优化）
+
 ## 1. 背景与目标
 在用户使用 PhoneMic 进行手机端向电脑输入的过程中，除语音与文字输入外，经常需要在电脑当前光标处即时插入手机中的图片（例如相册照片、现实拍照或截图）。
 以往用户需要借助第三方传输工具（如微信文件传输助手、网盘），经历“发送 -> 电脑端下载/另存 -> 复制 -> 粘贴”的繁琐流程。
