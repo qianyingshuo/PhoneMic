@@ -1,10 +1,13 @@
 # gui/hud.py
+import logging
 import sys
 from PySide6.QtCore import Qt, QTimer, Signal, QObject
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QApplication, QSizePolicy
 from PySide6.QtGui import QCursor, QGuiApplication, QFont, QFontDatabase
 
 from phonemic.utils.settings_manager import SettingsManager
+
+logger = logging.getLogger(__name__)
 
 
 class HudSignals(QObject):
@@ -56,23 +59,67 @@ class HudWindow(QWidget):
         self.timer.timeout.connect(self.hide)
 
         # 加载初始配置并应用
+        self.preview_enabled: bool = True
+        self._display_mode: str = "idle"
+        self._unsubscribers = []
         self._load_initial_config()
         self._setup_hot_reload()
+        self.destroyed.connect(self._cleanup_subscriptions)
 
         self.hide()  # 初始隐藏
 
+    def hide(self):
+        self._display_mode = "idle"
+        super().hide()
+
+    def _cleanup_subscriptions(self, *_args):
+        for unsubscribe in self._unsubscribers:
+            unsubscribe()
+        self._unsubscribers.clear()
+
     def _load_initial_config(self):
-        """加载初始配置：超时时间、字体"""
+        """加载初始配置：实时预览开关、超时时间、字体"""
+        raw_enabled = self.sm.get("hud_preview_enabled", True)
+        self.preview_enabled = raw_enabled if isinstance(raw_enabled, bool) else True
+
         timeout_sec = self.sm.get("hud_timeout_sec", 5)
         self.timeout_ms = timeout_sec * 1000
 
         font_val = self.sm.get("hud_font_size", 14)
         self._apply_font(font_val)
+        logger.info(
+            "HUD_CONFIG_LOADED preview_enabled=%s timeout_sec=%s font_size=%s",
+            self.preview_enabled,
+            timeout_sec,
+            font_val,
+        )
 
     def _setup_hot_reload(self):
         """连接配置变更信号，实现热重载"""
-        self.sm.connect_changed("hud_timeout_sec", self._update_timeout)
-        self.sm.connect_changed("hud_font_size", self._update_font)
+        self._unsubscribers = [
+            self.sm.connect_changed("hud_preview_enabled", self._update_preview_enabled),
+            self.sm.connect_changed("hud_timeout_sec", self._update_timeout),
+            self.sm.connect_changed("hud_font_size", self._update_font),
+        ]
+
+    def _update_preview_enabled(self, enabled: bool):
+        """热重载：更新实时预览开关状态"""
+        new_enabled = enabled if isinstance(enabled, bool) else True
+        hid_active_preview = False
+        self.preview_enabled = new_enabled
+
+        if not self.preview_enabled and self._display_mode in ("idle", "preview"):
+            hid_active_preview = self.isVisible() and self._display_mode == "preview"
+            self.timer.stop()
+            self.label.clear()
+            if self.isVisible():
+                self.hide()
+
+        logger.info(
+            "HUD_PREVIEW_ENABLED_CHANGED enabled=%s hid_active_preview=%s",
+            self.preview_enabled,
+            hid_active_preview,
+        )
 
     def _update_timeout(self, seconds: int):
         """热重载：更新超时时间（秒）"""
@@ -106,26 +153,19 @@ class HudWindow(QWidget):
         font.setFamily("Microsoft YaHei, Segoe UI, sans-serif")
         self.label.setFont(font)
 
-        # 如果当前窗口可见，需要重新计算尺寸以适应新字体
+        # 如果当前窗口可见，需要重新计算尺寸以适应新字体（不重入 on_preview_text）
         if self.isVisible():
             current_text = self.label.text()
             if current_text:
-                # 重新触发预览更新（复用原有逻辑）
-                self.on_preview_text(current_text)
+                self._resize_to_text(current_text)
+                self._reposition()
 
     def _update_font(self, font_value):
         """热重载：更新字体大小"""
         self._apply_font(font_value)
 
-    def on_preview_text(self, text: str):
-        if text == "":
-            self.timer.stop()
-            self.hide()
-            return
-
-        self.label.setText(text)
-
-        # ----- 手动计算窗口尺寸（依赖当前 label 的字体和样式表）-----
+    def _resize_to_text(self, text: str):
+        """根据当前字体与样式表计算窗口尺寸"""
         left_right_padding = 32   # 16+16
         top_bottom_padding = 24   # 12+12
 
@@ -143,6 +183,21 @@ class HudWindow(QWidget):
 
         self.label.setFixedSize(label_width, label_height)
         self.resize(label_width, label_height)
+
+    def on_preview_text(self, text: str):
+        if not self.preview_enabled:
+            logger.debug("HUD_PREVIEW_SKIPPED reason=preview_disabled")
+            return
+
+        if text == "":
+            self.timer.stop()
+            self.label.clear()
+            self.hide()
+            return
+
+        self._display_mode = "preview"
+        self.label.setText(text)
+        self._resize_to_text(text)
 
         self._reposition()
         self.show()
