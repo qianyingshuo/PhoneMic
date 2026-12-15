@@ -3,12 +3,15 @@
 """
 
 import json
+import logging
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, Signal, QStandardPaths
 from phonemic.utils import system_lang
 from phonemic.utils.paths import get_config_dir
+
+logger = logging.getLogger(__name__)
 
 class SettingsManager(QObject):
     """配置管理单例类 - 精准变更通知"""
@@ -44,6 +47,7 @@ class SettingsManager(QObject):
     def load(self) -> None:
         """从磁盘加载配置，若文件不存在或损坏则写入默认配置"""
         default = {
+            "hud_preview_enabled": True,
             "hud_timeout_sec": 5,
             "hud_font_size": 14,
             "hud_escape_enabled": True,
@@ -61,6 +65,13 @@ class SettingsManager(QObject):
                 for k, v in default.items():
                     if k not in loaded:
                         loaded[k] = v
+                # 类型校验：hud_preview_enabled 必须为严格 bool
+                if "hud_preview_enabled" in loaded and not isinstance(loaded["hud_preview_enabled"], bool):
+                    logger.warning(
+                        "INVALID_SETTING_TYPE key=hud_preview_enabled type=%s fallback=True",
+                        type(loaded["hud_preview_enabled"]).__name__,
+                    )
+                    loaded["hud_preview_enabled"] = default["hud_preview_enabled"]
                 # 类型校验：hud_font_size 可以是 int 或 "system"
                 if "hud_font_size" in loaded:
                     val = loaded["hud_font_size"]
@@ -69,6 +80,7 @@ class SettingsManager(QObject):
                 self._settings = loaded
             except Exception:
                 # 文件损坏，重置为默认配置
+                logger.error("SETTINGS_LOAD_FAILED", exc_info=True)
                 self._settings = default.copy()
                 self.save()
         else:
@@ -81,8 +93,8 @@ class SettingsManager(QObject):
             path = self._get_config_path()
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"[SettingsManager] Failed to save config: {e}")
+        except Exception:
+            logger.error("SETTINGS_SAVE_FAILED", exc_info=True)
     
     def get(self, key: str, default: Any = None) -> Any:
         """获取指定配置项的值"""
@@ -94,7 +106,7 @@ class SettingsManager(QObject):
         参数：key - 配置键名，value - 新值
         """
         old_value = self._settings.get(key)
-        if key not in self._settings or old_value != value:
+        if key not in self._settings or type(old_value) is not type(value) or old_value != value:
             self._settings[key] = value
             self.save()
             self.setting_changed.emit(key, value)  # 精准告知变更
@@ -103,16 +115,30 @@ class SettingsManager(QObject):
         """返回完整配置的副本"""
         return self._settings.copy()
     
-    def connect_changed(self, key: str, callback: Callable[[Any], None]) -> None:
+    def connect_changed(self, key: str, callback: Callable[[Any], None]) -> Callable[[], None]:
         """
-        便捷方法：为特定的 key 连接回调函数。
+        便捷方法：为特定的 key 连接回调函数，并返回可幂等调用的解绑函数。
         回调函数只会收到该 key 的新值，无需自行判断。
-        例如：sm.connect_changed("hud_timeout_sec", lambda v: print(v))
+        例如：unsubscribe = sm.connect_changed("hud_timeout_sec", lambda v: print(v))
         """
         def handler(k: str, v: Any) -> None:
             if k == key:
                 callback(v)
         self.setting_changed.connect(handler)
+
+        disconnected = False
+
+        def unsubscribe() -> None:
+            nonlocal disconnected
+            if disconnected:
+                return
+            disconnected = True
+            try:
+                self.setting_changed.disconnect(handler)
+            except (RuntimeError, TypeError):
+                pass
+
+        return unsubscribe
     
     @classmethod
     def instance(cls) -> "SettingsManager":

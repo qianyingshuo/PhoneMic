@@ -1,23 +1,33 @@
 import logging
+from typing import Any, Optional
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu, QApplication
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor
-from PySide6.QtCore import QObject, Slot, Qt
+from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QAction
+from PySide6.QtCore import QObject, Slot, Qt, QSignalBlocker
 from phonemic.gui.dashboard import Dashboard
 from phonemic.gui.settings_dialog import SettingsDialog
 from phonemic.gui.commands_dialog import CommandsDialog
 from phonemic.utils.i18n import I18n
+from phonemic.utils.settings_manager import SettingsManager
 
 logger = logging.getLogger(__name__)
 
 class SystemTray(QObject):
-    def __init__(self, dashboard: Dashboard, icon_path: str):
+    def __init__(self, dashboard: Dashboard, icon_path: str, settings_manager: Optional[SettingsManager] = None):
         super().__init__()
         self.dashboard = dashboard
         self.icon_path = icon_path
         self.connected = False
         self.tray_icon = None
+        self.tray_menu: Optional[QMenu] = None
+        self.hud_preview_action: Optional[QAction] = None
         self.i18n = I18n.instance()
+        self.sm = settings_manager if settings_manager is not None else SettingsManager.instance()
         self._create_tray()
+        self._unsubscribe_hud_preview = self.sm.connect_changed(
+            "hud_preview_enabled",
+            self._on_hud_preview_setting_changed,
+        )
+        self.destroyed.connect(lambda *_: self._unsubscribe_hud_preview())
 
     def _create_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -33,7 +43,8 @@ class SystemTray(QObject):
         self.tray_icon = QSystemTrayIcon(base_icon)
         self.tray_icon.setToolTip(self.i18n.tr("tray.tooltip_disconnected"))
 
-        self.tray_icon.setContextMenu(self._create_tray_menu())
+        self.tray_menu = self._create_tray_menu()
+        self.tray_icon.setContextMenu(self.tray_menu)
         self.tray_icon.show()
 
         # 初始化连接状态图标
@@ -110,9 +121,27 @@ class SystemTray(QObject):
             self.dashboard._force_quit = True
         QApplication.quit()
 
+    def _on_tray_hud_preview_triggered(self, checked: bool) -> None:
+        logger.info("TRAY_HUD_PREVIEW_TOGGLED enabled=%s", bool(checked))
+        self.sm.set("hud_preview_enabled", bool(checked))
+
+    def _on_hud_preview_setting_changed(self, enabled: Any) -> None:
+        if self.hud_preview_action is None:
+            return
+        normalized = enabled if isinstance(enabled, bool) else True
+        if self.hud_preview_action.isChecked() != normalized:
+            with QSignalBlocker(self.hud_preview_action):
+                self.hud_preview_action.setChecked(normalized)
+
     def _create_tray_menu(self):
-        menu = QMenu()
+        menu = QMenu(self.dashboard)
         menu.addAction(self.i18n.tr("tray.menu_show")).triggered.connect(self.show_main_window)
+        menu.addSeparator()
+        self.hud_preview_action = menu.addAction(self.i18n.tr("tray.menu_hud_preview"))
+        self.hud_preview_action.setCheckable(True)
+        raw_enabled = self.sm.get("hud_preview_enabled", True)
+        self.hud_preview_action.setChecked(raw_enabled if isinstance(raw_enabled, bool) else True)
+        self.hud_preview_action.triggered.connect(self._on_tray_hud_preview_triggered)
         menu.addSeparator()
         menu.addAction(self.i18n.tr("tray.menu_settings")).triggered.connect(self._open_settings)
         menu.addAction(self.i18n.tr("dashboard.menu_command")).triggered.connect(self._open_commands_dialog)

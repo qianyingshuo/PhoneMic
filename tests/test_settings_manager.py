@@ -4,6 +4,7 @@ SettingsManager 单元测试（适配精准信号 setting_changed）
 """
 
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -230,6 +231,77 @@ def test_setting_changed_signal_emits_key_and_value(mock_config_path, reset_sing
     assert len(received) == 2
     assert received[0] == ("mobile_max_records", 15)
     assert received[1] == ("language", "en-US")
+
+
+def test_hud_preview_enabled_default_and_legacy_merge(mock_config_path, reset_singleton):
+    """新配置与缺少该键的旧配置均默认启用 hud_preview_enabled (True)"""
+    sm = SettingsManager.instance()
+    assert sm.get("hud_preview_enabled") is True
+
+    config_file = mock_config_path / "settings.json"
+    with open(config_file, "r", encoding="utf-8") as f:
+        saved = json.load(f)
+    assert saved["hud_preview_enabled"] is True
+
+    # 模拟旧版 settings.json 缺少 hud_preview_enabled 字段
+    SettingsManager._instance = None
+    legacy_config = {
+        "hud_timeout_sec": 3,
+        "hud_font_size": 16,
+        "mobile_max_records": 10,
+        "language": "zh_CN",
+    }
+    with open(config_file, "w", encoding="utf-8") as f:
+        json.dump(legacy_config, f)
+
+    sm_legacy = SettingsManager.instance()
+    assert sm_legacy.get("hud_preview_enabled") is True
+
+
+@pytest.mark.parametrize("bad_value", ["false", None, 0, 1, []])
+def test_hud_preview_enabled_strict_bool_validation(mock_config_path, reset_singleton, caplog, bad_value):
+    """非布尔类型脏值应回退为默认 True 并记录 WARNING 日志；合法 False 应正常保留"""
+    config_file = mock_config_path / "settings.json"
+    with open(config_file, "w", encoding="utf-8") as f:
+        json.dump({"hud_preview_enabled": bad_value}, f)
+
+    with caplog.at_level(logging.WARNING):
+        sm = SettingsManager.instance()
+
+    assert sm.get("hud_preview_enabled") is True
+    assert any(
+        record.levelno == logging.WARNING and "hud_preview_enabled" in record.getMessage()
+        for record in caplog.records
+    )
+
+    # 合法布尔值 False 应可正常写入、持久化并在重载后保持 False
+    sm.set("hud_preview_enabled", False)
+    assert sm.get("hud_preview_enabled") is False
+    with open(config_file, "r", encoding="utf-8") as f:
+        saved = json.load(f)
+    assert saved["hud_preview_enabled"] is False
+
+    SettingsManager._instance = None
+    sm_reloaded = SettingsManager.instance()
+    assert sm_reloaded.get("hud_preview_enabled") is False
+
+
+def test_connect_changed_returns_idempotent_unsubscribe(mock_config_path, reset_singleton):
+    """connect_changed 应返回可幂等调用的解绑函数，解绑后不再收到变更通知"""
+    sm = SettingsManager.instance()
+    received = []
+
+    unsubscribe = sm.connect_changed("hud_preview_enabled", received.append)
+    assert callable(unsubscribe)
+
+    sm.set("hud_preview_enabled", False)
+    assert received == [False]
+
+    unsubscribe()
+    unsubscribe()  # 重复调用不应报错
+
+    sm.set("hud_preview_enabled", True)
+    assert received == [False]
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@
     "tooltip_connected": "PhoneMic - Connected",
     "tooltip_disconnected": "PhoneMic - Disconnected",
     "menu_show": "Show Main Window",
+    "menu_hud_preview": "Live Input Preview",
     "menu_settings": "Settings",
     "menu_about": "About",
     "menu_quit": "Quit"
@@ -31,6 +32,8 @@
   "settings": {
     "title": "Settings",
     "hud_group": "Heads-up Display",
+    "hud_preview_enabled": "Enable live input preview",
+    "hud_preview_enabled_tooltip": "Show live text preview on PC while typing or speaking on phone; disabling does not affect sending or alert notifications",
     "hud_timeout": "Auto-hide timeout",
     "seconds_suffix": " sec",
     "hud_timeout_tooltip": "Time to wait before auto-hiding the HUD after no new messages",

@@ -3,6 +3,8 @@ SettingsDialog 单元测试
 运行: pytest tests/test_settings_dialog.py -v
 """
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,6 +12,7 @@ from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from phonemic.gui.settings_dialog import SettingsDialog
+from phonemic.utils import paths
 from phonemic.utils.i18n import I18n
 from phonemic.utils.settings_manager import SettingsManager
 
@@ -40,6 +43,7 @@ def mock_config_path(tmp_path):
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(QStandardPaths, "writableLocation", mock_writable_location)
+        mp.setattr(paths, "_get_local_app_data", lambda: Path(tmp_path))
         yield mock_app_config
 
 
@@ -177,6 +181,64 @@ def test_dialog_respects_existing_int_font_setting(qtbot, settings_manager):
     qtbot.addWidget(dialog)
     assert dialog.font_combo.currentText() == "20"
     dialog.close()
+
+
+def test_all_locales_contain_hud_preview_keys():
+    """四套语言文件必须全部定义实时预览开关相关翻译键且为非空字符串"""
+    locales_dir = Path(paths.get_res_path("locales"))
+    required_paths = [
+        ("tray", "menu_hud_preview"),
+        ("settings", "hud_preview_enabled"),
+        ("settings", "hud_preview_enabled_tooltip"),
+    ]
+    for filename in ("zh_CN.json", "en_US.json", "zh_HK.json", "zh_TW.json"):
+        with open(locales_dir / filename, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for section, key in required_paths:
+            value = data.get(section, {}).get(key)
+            assert isinstance(value, str) and value.strip(), f"{filename} 缺少有效键 {section}.{key}"
+
+
+def test_hud_preview_checkbox_disables_controls_and_labels_while_preserving_values(qtbot, settings_manager):
+    """取消勾选实时预览时应同步置灰超时/字号控件及其左侧标签，且保存后保留原有数值"""
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.hud_preview_checkbox.isChecked() is True
+    assert dialog.timeout_spin.isEnabled() is True
+    assert dialog.font_combo.isEnabled() is True
+
+    dialog.hud_preview_checkbox.setChecked(False)
+
+    assert dialog.timeout_spin.isEnabled() is False
+    assert dialog.font_combo.isEnabled() is False
+    assert dialog.hud_form_layout.labelForField(dialog.timeout_spin).isEnabled() is False
+    assert dialog.hud_form_layout.labelForField(dialog.font_combo).isEnabled() is False
+
+    dialog.accept()
+
+    assert settings_manager.get("hud_preview_enabled") is False
+    assert settings_manager.get("hud_timeout_sec") == 5
+    assert settings_manager.get("hud_font_size") == 14
+
+
+def test_dialog_dirty_save_does_not_overwrite_concurrent_tray_toggle(qtbot, settings_manager):
+    """设置弹窗打开期间若托盘切换了实时预览开关，仅修改其他项点击确定时不得覆盖托盘新状态"""
+    assert settings_manager.get("hud_preview_enabled") is True
+
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+    assert dialog.hud_preview_checkbox.isChecked() is True
+
+    # 模拟弹窗打开期间用户通过托盘右键关闭实时预览
+    settings_manager.set("hud_preview_enabled", False)
+
+    # 用户在弹窗内只修改最大记录条数并点确定
+    dialog.max_records_spin.setValue(25)
+    dialog.accept()
+
+    assert settings_manager.get("mobile_max_records") == 25
+    assert settings_manager.get("hud_preview_enabled") is False
 
 
 if __name__ == "__main__":
