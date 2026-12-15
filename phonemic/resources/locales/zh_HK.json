@@ -23,6 +23,7 @@
     "tooltip_connected": "PhoneMic - 已連接",
     "tooltip_disconnected": "PhoneMic - 未連接",
     "menu_show": "顯示主視窗",
+    "menu_hud_preview": "即時輸入預覽",
     "menu_settings": "設定",
     "menu_about": "關於",
     "menu_quit": "結束"
@@ -31,6 +32,8 @@
   "settings": {
     "title": "設定",
     "hud_group": "浮動視窗",
+    "hud_preview_enabled": "啟用即時輸入預覽",
+    "hud_preview_enabled_tooltip": "在電腦螢幕底部即時預覽手機端正在輸入的文字；關閉後不影響傳送貼上與其他通知提示",
     "hud_timeout": "逾時隱藏",
     "seconds_suffix": " 秒",
     "hud_timeout_tooltip": "無新資訊後自動隱藏浮動視窗的等待時間",

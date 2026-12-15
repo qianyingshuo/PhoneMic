@@ -24,6 +24,7 @@
     "tooltip_connected": "PhoneMic - 已连接",
     "tooltip_disconnected": "PhoneMic - 未连接",
     "menu_show": "显示主界面",
+    "menu_hud_preview": "实时输入预览",
     "menu_settings": "设置",
     "menu_about": "关于",
     "menu_quit": "退出"
@@ -32,6 +33,8 @@
   "settings": {
     "title": "设置",
     "hud_group": "悬浮窗",
+    "hud_preview_enabled": "启用实时输入预览",
+    "hud_preview_enabled_tooltip": "在电脑屏幕底部实时预览手机端正在输入的文字；关闭后不影响发送粘贴与其他通知提示",
     "hud_timeout": "超时隐藏",
     "seconds_suffix": " 秒",
     "hud_timeout_tooltip": "无新消息后自动隐藏悬浮窗的等待时间",

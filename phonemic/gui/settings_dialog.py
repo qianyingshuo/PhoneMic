@@ -75,6 +75,11 @@ class SettingsDialog(QDialog):
         layout = QFormLayout(group)
         layout.setSpacing(12)
         layout.setContentsMargins(12, 16, 12, 12)
+        self.hud_form_layout = layout
+
+        self.hud_preview_checkbox = QCheckBox(self.i18n.tr("settings.hud_preview_enabled"))
+        self.hud_preview_checkbox.setToolTip(self.i18n.tr("settings.hud_preview_enabled_tooltip"))
+        layout.addRow(self.hud_preview_checkbox)
 
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(1, 30)
@@ -89,7 +94,16 @@ class SettingsDialog(QDialog):
         self.font_combo.setToolTip(self.i18n.tr("settings.font_size_tooltip"))
         layout.addRow(self.i18n.tr("settings.hud_font_size") + ":", self.font_combo)
 
+        self.hud_preview_checkbox.toggled.connect(self._update_hud_controls_enabled)
+
         return group
+
+    def _update_hud_controls_enabled(self, enabled: bool) -> None:
+        for widget in (self.timeout_spin, self.font_combo):
+            widget.setEnabled(enabled)
+            label = self.hud_form_layout.labelForField(widget)
+            if label is not None:
+                label.setEnabled(enabled)
 
     def _create_chat_group(self):
         group = QGroupBox(self.i18n.tr("settings.chat_group"))
@@ -120,7 +134,23 @@ class SettingsDialog(QDialog):
 
         return group
 
+    def _collect_dialog_values(self) -> dict:
+        selected_font = self.font_combo.currentData()
+        font_value = "system" if selected_font == "system" else selected_font
+        return {
+            "hud_preview_enabled": self.hud_preview_checkbox.isChecked(),
+            "hud_timeout_sec": self.timeout_spin.value(),
+            "hud_font_size": font_value,
+            "mobile_max_records": self.max_records_spin.value(),
+            "language": self.lang_combo.currentData(),
+        }
+
     def _load_settings(self):
+        raw_preview_enabled = self.sm.get("hud_preview_enabled", True)
+        preview_enabled = raw_preview_enabled if isinstance(raw_preview_enabled, bool) else True
+        self.hud_preview_checkbox.setChecked(preview_enabled)
+        self._update_hud_controls_enabled(preview_enabled)
+
         self.timeout_spin.setValue(self.sm.get("hud_timeout_sec", 5))
 
         font_val = self.sm.get("hud_font_size", 14)
@@ -131,24 +161,31 @@ class SettingsDialog(QDialog):
         lang = self.sm.get("language", "zh_CN")
         self.set_combo_index(self.lang_combo, lang)
 
+        self._initial_values = self._collect_dialog_values()
+
     def _save_settings(self):
+        current_values = self._collect_dialog_values()
 
-        self.sm.set("hud_timeout_sec", self.timeout_spin.value())
+        for key in ("hud_preview_enabled", "hud_timeout_sec", "hud_font_size", "mobile_max_records"):
+            new_val = current_values[key]
+            old_snapshot = self._initial_values.get(key)
+            if (
+                key not in self._initial_values
+                or type(old_snapshot) is not type(new_val)
+                or old_snapshot != new_val
+            ):
+                self.sm.set(key, new_val)
+                self._initial_values[key] = new_val
 
-        selected_data = self.font_combo.currentData()
-        if selected_data == "system":
-            self.sm.set("hud_font_size", "system")
-        else:
-            self.sm.set("hud_font_size", selected_data)
-
-        self.sm.set("mobile_max_records", self.max_records_spin.value())
-
-        old_lang = self.sm.get("language", "zh_CN")
-        new_lang = self.lang_combo.currentData()
-        if old_lang != new_lang:
-            self.sm.set("language", new_lang)
-            QMessageBox.information(
-                self,
-                self.i18n.tr("settings.restart_title"),
-                self.i18n.tr("settings.restart_message")
-            )
+        new_lang = current_values["language"]
+        old_lang_snapshot = self._initial_values.get("language")
+        if new_lang != old_lang_snapshot:
+            old_lang = self.sm.get("language", "zh_CN")
+            if old_lang != new_lang:
+                self.sm.set("language", new_lang)
+                QMessageBox.information(
+                    self,
+                    self.i18n.tr("settings.restart_title"),
+                    self.i18n.tr("settings.restart_message")
+                )
+            self._initial_values["language"] = new_lang
